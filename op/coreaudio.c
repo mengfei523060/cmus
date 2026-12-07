@@ -33,6 +33,9 @@
 #include "../utils.h"
 #include "../xmalloc.h"
 
+#if !defined(MAC_OS_VERSION_12_0) || MAC_OS_X_VERSION_MAX_ALLOWED < MAC_OS_VERSION_12_0
+#define kAudioObjectPropertyElementMain kAudioObjectPropertyElementMaster
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 // Ring buffer utility from the PortAudio project.
@@ -110,7 +113,7 @@ static int coreaudio_ring_buffer_init(coreaudio_ring_buffer_t *rbuf, size_t num_
 	if (((num_of_bytes - 1) & num_of_bytes) != 0)
 		return -1;				/*Not Power of two. */
 	rbuf->buffer_size = num_of_bytes;
-	rbuf->buffer = (char *)malloc(num_of_bytes);
+	rbuf->buffer = (char *)xmalloc(num_of_bytes);
 	coreaudio_ring_buffer_flush(rbuf);
 	rbuf->big_mask = (num_of_bytes *2) - 1;
 	rbuf->small_mask = (num_of_bytes) - 1;
@@ -278,7 +281,7 @@ static AudioDeviceID coreaudio_get_default_device()
 	AudioObjectPropertyAddress aopa = {
 		kAudioHardwarePropertyDefaultOutputDevice,
 		kAudioObjectPropertyScopeOutput,
-		kAudioObjectPropertyElementMaster
+		kAudioObjectPropertyElementMain
 	};
 
 	AudioDeviceID dev_id = kAudioDeviceUnknown;
@@ -297,7 +300,7 @@ static AudioDeviceID coreaudio_find_device(const char *dev_name)
 	AudioObjectPropertyAddress aopa = {
 		kAudioHardwarePropertyDevices,
 		kAudioObjectPropertyScopeOutput,
-		kAudioObjectPropertyElementMaster
+		kAudioObjectPropertyElementMain
 	};
 
 	UInt32 property_size = 0;
@@ -367,11 +370,11 @@ static void coreaudio_set_channel_position(AudioDeviceID dev_id,
 	AudioObjectPropertyAddress aopa = {
 		kAudioDevicePropertyPreferredChannelLayout,
 		kAudioObjectPropertyScopeOutput,
-		kAudioObjectPropertyElementMaster
+		kAudioObjectPropertyElementMain
 	};
 	AudioChannelLayout *layout = NULL;
 	size_t layout_size = (size_t) &layout->mChannelDescriptions[channels];
-	layout = (AudioChannelLayout*)malloc(layout_size);
+	layout = (AudioChannelLayout*)xmalloc(layout_size);
 	layout->mChannelLayoutTag = kAudioChannelLayoutTag_UseChannelDescriptions ;
 	layout->mChannelBitmap = 0;
 	layout->mNumberChannelDescriptions = channels;
@@ -428,7 +431,7 @@ static void coreaudio_sync_device_sample_rate(AudioDeviceID dev_id, AudioStreamB
 	AudioObjectPropertyAddress aopa = {
 		kAudioDevicePropertyAvailableNominalSampleRates,
 		kAudioObjectPropertyScopeOutput,
-		kAudioObjectPropertyElementMaster
+		kAudioObjectPropertyElementMain
 	};
 
 	UInt32 property_size;
@@ -487,7 +490,7 @@ static void coreaudio_hog_device(AudioDeviceID dev_id, bool hog)
 	AudioObjectPropertyAddress aopa = {
 		kAudioDevicePropertyHogMode,
 		kAudioObjectPropertyScopeOutput,
-		kAudioObjectPropertyElementMaster
+		kAudioObjectPropertyElementMain
 	};
 	UInt32 size = sizeof(hog_pid);
 	OSStatus err = AudioObjectGetPropertyData(dev_id,
@@ -726,7 +729,7 @@ static OSStatus coreaudio_get_device_stereo_channels(AudioDeviceID dev_id, UInt3
 	AudioObjectPropertyAddress aopa = {
 		kAudioDevicePropertyPreferredChannelsForStereo,
 		kAudioObjectPropertyScopeOutput,
-		kAudioObjectPropertyElementMaster
+		kAudioObjectPropertyElementMain
 	};
 	UInt32 size = sizeof(UInt32[2]);
 	OSStatus err = AudioObjectGetPropertyData(dev_id,
@@ -864,10 +867,15 @@ static int coreaudio_mixer_dummy(void)
 	return OP_ERROR_SUCCESS;
 }
 
-static int coreaudio_mixer_get_fds(int *fds)
+static int coreaudio_mixer_get_fds(int what, int *fds)
 {
-	fds[0] = coreaudio_mixer_pipe_out;
-	return 1;
+	switch (what) {
+	case MIXER_FDS_VOLUME:
+		fds[0] = coreaudio_mixer_pipe_out;
+		return 1;
+	default:
+		return 0;
+	}
 }
 
 static int coreaudio_pause(void)
@@ -952,13 +960,13 @@ const struct output_plugin_ops op_pcm_ops = {
 
 
 const struct mixer_plugin_ops op_mixer_ops = {
-	.init       = coreaudio_mixer_dummy,
-	.exit       = coreaudio_mixer_dummy,
-	.open       = coreaudio_mixer_open,
-	.close      = coreaudio_mixer_close,
-	.get_fds    = coreaudio_mixer_get_fds,
-	.set_volume = coreaudio_mixer_set_volume,
-	.get_volume = coreaudio_mixer_get_volume,
+	.init          = coreaudio_mixer_dummy,
+	.exit          = coreaudio_mixer_dummy,
+	.open          = coreaudio_mixer_open,
+	.close         = coreaudio_mixer_close,
+	.get_fds.abi_2 = coreaudio_mixer_get_fds,
+	.set_volume    = coreaudio_mixer_set_volume,
+	.get_volume    = coreaudio_mixer_get_volume,
 };
 
 const struct output_plugin_opt op_pcm_options[] = {
